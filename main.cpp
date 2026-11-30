@@ -5,6 +5,7 @@
 
 #include <windows.h>
 #include <shellapi.h>
+#include <conio.h>
 
 #include <iostream>
 #include <fstream>
@@ -222,17 +223,25 @@ time_t parseDateTime(const string& dateText,
 // PERHITUNGAN SISA HARI DAN COUNTDOWN
 // =====================================================
 
+
 int remainingDays(time_t deadline) {
     time_t now = time(NULL);
 
+    // Salin waktu sekarang sebelum memanggil localtime berikutnya
     struct tm* nowPtr = localtime(&now);
-    struct tm* deadlinePtr = localtime(&deadline);
 
-    if (!nowPtr || !deadlinePtr) return 0;
+    if (!nowPtr) return 0;
 
     struct tm today = *nowPtr;
+
+    // Salin waktu deadline secara terpisah
+    struct tm* deadlinePtr = localtime(&deadline);
+
+    if (!deadlinePtr) return 0;
+
     struct tm target = *deadlinePtr;
 
+    // Mengatur jam, menit, dan detik menjadi nol
     today.tm_hour = 0;
     today.tm_min = 0;
     today.tm_sec = 0;
@@ -241,11 +250,14 @@ int remainingDays(time_t deadline) {
     target.tm_min = 0;
     target.tm_sec = 0;
 
+    // Mengubah kembali menjadi time_t
     time_t todayValue = mktime(&today);
     time_t targetValue = mktime(&target);
 
+    // Menghitung selisih hari kalender
     return (int)(difftime(targetValue, todayValue) / 86400);
 }
+
 
 string countdown(time_t deadline) {
     time_t now = time(NULL);
