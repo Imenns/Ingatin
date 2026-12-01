@@ -227,12 +227,14 @@ time_t parseDateTime(const string& dateText,
 int remainingDays(time_t deadline) {
     time_t now = time(NULL);
 
-    // Gunakan localtime_s agar aman dari buffer internal localtime.
-    struct tm today = {};
-    struct tm target = {};
+    // Salin hasil localtime pertama sebelum pemanggilan berikutnya.
+    struct tm* nowPtr = localtime(&now);
+    if (!nowPtr) return 0;
+    struct tm today = *nowPtr;
 
-    if (localtime_s(&today, &now) != 0) return 0;
-    if (localtime_s(&target, &deadline) != 0) return 0;
+    struct tm* deadlinePtr = localtime(&deadline);
+    if (!deadlinePtr) return 0;
+    struct tm target = *deadlinePtr;
 
     // Mengatur jam, menit, dan detik menjadi nol
     today.tm_hour = 0;
