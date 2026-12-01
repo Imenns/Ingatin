@@ -960,8 +960,8 @@ void editTask() {
     }
 
     if (choice == 4 || choice == 5) {
-        date = formatTime(tasks[index].deadline);
-        hour = formatTime(tasks[index].deadline);
+        date = formatTime(tasks[index].deadline, "%Y-%m-%d");
+        hour = formatTime(tasks[index].deadline, "%H:%M");
     }
 
     LeaveCriticalSection(&taskLock);
@@ -1191,6 +1191,10 @@ int main() {
 
     loadTasks();
     loadCompleted();
+
+    // Urutkan sekali setelah pemuatan; perubahan berikutnya menjaga urutan.
+    sortTasks();
+    sortHistory();
 
     if (!createTrayWindow()) {
         cout << "Peringatan: System Tray tidak berhasil dibuat.\n";
