@@ -20,7 +20,7 @@
 
 using namespace std;
 
-#define TIMER_INTERVAL 60000
+#define TIMER_INTERVAL 1000
 #define TRAY_MESSAGE (WM_USER + 1)
 
 struct Task {
@@ -227,19 +227,12 @@ time_t parseDateTime(const string& dateText,
 int remainingDays(time_t deadline) {
     time_t now = time(NULL);
 
-    // Salin waktu sekarang sebelum memanggil localtime berikutnya
-    struct tm* nowPtr = localtime(&now);
+    // Gunakan localtime_s agar aman dari buffer internal localtime.
+    struct tm today = {};
+    struct tm target = {};
 
-    if (!nowPtr) return 0;
-
-    struct tm today = *nowPtr;
-
-    // Salin waktu deadline secara terpisah
-    struct tm* deadlinePtr = localtime(&deadline);
-
-    if (!deadlinePtr) return 0;
-
-    struct tm target = *deadlinePtr;
+    if (localtime_s(&today, &now) != 0) return 0;
+    if (localtime_s(&target, &deadline) != 0) return 0;
 
     // Mengatur jam, menit, dan detik menjadi nol
     today.tm_hour = 0;
@@ -1055,7 +1048,9 @@ void showCountdown() {
             cout << "Belum ada tugas aktif.\n";
         }
 
-        for (size_t i = 0; i < tasks.size(); i++) {
+        size_t countdownLimit = tasks.size() < 5 ? tasks.size() : 5;
+
+        for (size_t i = 0; i < countdownLimit; i++) {
             cout << i + 1 << ". "
                  << tasks[i].name << "\n";
 
@@ -1076,10 +1071,10 @@ void showCountdown() {
 
         LeaveCriticalSection(&taskLock);
 
-        cout << "\nCountdown diperbarui setiap 5 detik.\n";
-        cout << "Tekan Q lalu Enter untuk kembali ke menu.\n";
+        cout << "\nCountdown diperbarui setiap detik.\n";
+        cout << "Tekan Q untuk kembali ke menu.\n";
 
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < 1; i++) {
             if (_kbhit()) {
                 int key = _getch();
 
@@ -1153,7 +1148,10 @@ void checkDeadlineNotifications() {
 
 DWORD WINAPI deadlineWorker(LPVOID parameter) {
     while (running) {
-        Sleep(TIMER_INTERVAL);
+        // Periksa tiap detik agar proses berhenti cepat saat aplikasi ditutup.
+        for (int i = 0; i < TIMER_INTERVAL / 1000 && running; i++) {
+            Sleep(1000);
+        }
 
         if (!running) break;
 
@@ -1261,9 +1259,15 @@ int main() {
         }
 
         if (active) {
-            cout << "\nTekan Enter untuk melanjutkan...";
-            string pause;
-            getline(cin, pause);
+            string back = toLower(
+                inputText("\nKembali ke Beranda? (y/n): ")
+            );
+
+            if (back == "n") {
+                active = false;
+            } else if (back != "y") {
+                cout << "Pilihan tidak dikenali. Kembali ke Beranda.\n";
+            }
         }
     }
 
@@ -1271,7 +1275,8 @@ int main() {
     running = false;
 
     if (workerThread) {
-        WaitForSingleObject(workerThread, 2000);
+        // Thread memeriksa flag running setiap detik, sehingga dapat berhenti cepat.
+        WaitForSingleObject(workerThread, 5000);
         CloseHandle(workerThread);
         workerThread = NULL;
     }
