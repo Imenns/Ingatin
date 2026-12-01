@@ -595,6 +595,20 @@ string chooseCategory() {
     return "";
 }
 
+string chooseCategoryFilter() {
+    cout << "\nPilih jenis tugas:\n";
+    cout << "1. Tugas Kelompok\n";
+    cout << "2. Tugas Pribadi\n";
+    cout << "0. Batal\n";
+
+    int choice = inputNumber("Pilih jenis tugas: ");
+
+    if (choice == 1) return "Tugas Kelompok";
+    if (choice == 2) return "Tugas Pribadi";
+
+    return "";
+}
+
 // =====================================================
 // 1. TAMBAH TUGAS
 // =====================================================
@@ -607,6 +621,14 @@ void addTask() {
 
         cout << "\n========== TAMBAH TUGAS ==========\n";
 
+        // Jenis tugas dipilih terlebih dahulu.
+        task.category = chooseCategory();
+
+        if (task.category.empty()) {
+            cout << "Kategori tidak valid. Penambahan tugas dibatalkan.\n";
+            return;
+        }
+
         task.name = inputText("Nama tugas: ");
 
         if (!validText(task.name)) {
@@ -618,13 +640,6 @@ void addTask() {
 
         if (!validText(task.course)) {
             cout << "Mata kuliah tidak valid.\n";
-            continue;
-        }
-
-        task.category = chooseCategory();
-
-        if (task.category.empty()) {
-            cout << "Kategori tidak valid.\n";
             continue;
         }
 
@@ -668,50 +683,66 @@ void addTask() {
 // =====================================================
 
 void deleteTask() {
-    EnterCriticalSection(&taskLock);
+    string category = chooseCategoryFilter();
 
-    sortTasks();
-
-    if (tasks.empty()) {
-        LeaveCriticalSection(&taskLock);
-        cout << "Tidak ada tugas aktif.\n";
+    if (category.empty()) {
+        cout << "Pemilihan jenis tugas dibatalkan.\n";
         return;
     }
+
+    EnterCriticalSection(&taskLock);
+    sortTasks();
+
+    vector<int> filteredIndexes;
 
     cout << "\n========== HAPUS TUGAS ==========\n";
 
     for (size_t i = 0; i < tasks.size(); i++) {
-        cout << i + 1 << ". "
-             << tasks[i].name
-             << " [" << tasks[i].category << "]\n";
+        if (tasks[i].category == category) {
+            filteredIndexes.push_back((int)i);
+            cout << filteredIndexes.size() << ". "
+                 << tasks[i].name << "\n";
+        }
     }
 
     LeaveCriticalSection(&taskLock);
 
-    int number = inputNumber("Nomor tugas yang dihapus: ");
+    if (filteredIndexes.empty()) {
+        cout << "Tidak ada tugas pada jenis tersebut.\n";
+        return;
+    }
+
+    int number = inputNumber("Nomor tugas yang dihapus (0 untuk batal): ");
+    if (number == 0) return;
 
     EnterCriticalSection(&taskLock);
 
-    if (number < 1 || number > (int)tasks.size()) {
+    if (number < 1 || number > (int)filteredIndexes.size()) {
         LeaveCriticalSection(&taskLock);
         cout << "Nomor tidak valid.\n";
         return;
     }
 
-    Task deleted = tasks[number - 1];
+    int actualIndex = filteredIndexes[number - 1];
+
+    if (actualIndex < 0 || actualIndex >= (int)tasks.size() ||
+        tasks[actualIndex].category != category) {
+        LeaveCriticalSection(&taskLock);
+        cout << "Data tugas berubah. Silakan ulangi menu.\n";
+        return;
+    }
+
+    Task deleted = tasks[actualIndex];
 
     ofstream file("deleted_tasks.txt", ios::app);
-
     file << time(NULL) << "|"
          << deleted.deadline << "|"
          << deleted.category << "|"
          << deleted.name << "|"
          << deleted.course << "\n";
-
     file.close();
 
-    tasks.erase(tasks.begin() + number - 1);
-
+    tasks.erase(tasks.begin() + actualIndex);
     saveTasks();
 
     LeaveCriticalSection(&taskLock);
@@ -724,56 +755,75 @@ void deleteTask() {
 // =====================================================
 
 void checkTasks() {
-    EnterCriticalSection(&taskLock);
+    string category = chooseCategoryFilter();
 
-    sortTasks();
-
-    cout << "\n========== DAFTAR TUGAS ==========\n";
-
-    int overdue = 0;
-
-    if (tasks.empty()) {
-        cout << "Tidak ada tugas aktif.\n";
+    if (category.empty()) {
+        cout << "Pemilihan jenis tugas dibatalkan.\n";
+        return;
     }
 
+    EnterCriticalSection(&taskLock);
+    sortTasks();
+
+    vector<int> filteredIndexes;
+    int overdue = 0;
+
+    cout << "\n========== DAFTAR TUGAS: "
+         << category << " ==========\n";
+
     for (size_t i = 0; i < tasks.size(); i++) {
+        if (tasks[i].category != category) continue;
+
+        filteredIndexes.push_back((int)i);
         int days = remainingDays(tasks[i].deadline);
 
-        cout << "\n" << i + 1 << ". "
+        cout << "\n" << filteredIndexes.size() << ". "
              << tasks[i].name
              << " (sisa " << days << " hari)\n";
+        cout << "   Mata kuliah : " << tasks[i].course << "\n";
+        cout << "   Kategori    : " << tasks[i].category << "\n";
+        cout << "   Deadline    : " << timeToString(tasks[i].deadline) << "\n";
 
-        cout << "   Mata kuliah : "
-             << tasks[i].course << "\n";
-
-        cout << "   Kategori    : "
-             << tasks[i].category << "\n";
-
-        cout << "   Deadline    : "
-             << timeToString(tasks[i].deadline) << "\n";
-
-        if (tasks[i].deadline < time(NULL)) {
-            overdue++;
-        }
+        if (tasks[i].deadline < time(NULL)) overdue++;
     }
 
     cout << "\n========== STATISTIK ==========\n";
-    cout << "Tugas tersisa           : " << tasks.size() << "\n";
-    cout << "Tugas terlambat         : " << overdue << "\n";
-    cout << "Total selesai keseluruhan: "
+    cout << "Tugas tersisa pada kategori ini : "
+         << filteredIndexes.size() << "\n";
+    cout << "Tugas terlambat pada kategori ini: "
+         << overdue << "\n";
+    cout << "Total selesai keseluruhan       : "
          << completedTasks.size() << "\n";
 
     LeaveCriticalSection(&taskLock);
+
+    if (filteredIndexes.empty()) {
+        cout << "Tidak ada tugas pada jenis tersebut.\n";
+        return;
+    }
 
     string answer = toLower(
         inputText("\nAda tugas yang sudah selesai? (y/n): ")
     );
 
     if (answer == "y") {
-        int number = inputNumber("Nomor tugas yang selesai: ");
+        int number = inputNumber("Nomor tugas yang selesai (0 untuk batal): ");
+        if (number == 0) return;
+
+        if (number < 1 || number > (int)filteredIndexes.size()) {
+            cout << "Nomor tugas tidak valid.\n";
+            return;
+        }
 
         EnterCriticalSection(&taskLock);
-        markCompleted(number - 1);
+        int actualIndex = filteredIndexes[number - 1];
+
+        if (actualIndex >= 0 && actualIndex < (int)tasks.size() &&
+            tasks[actualIndex].category == category) {
+            markCompleted(actualIndex);
+        } else {
+            cout << "Data tugas berubah. Silakan ulangi menu.\n";
+        }
         LeaveCriticalSection(&taskLock);
     }
 }
@@ -848,36 +898,38 @@ void showHistory() {
 // =====================================================
 
 void showOverdue() {
-    EnterCriticalSection(&taskLock);
+    string category = chooseCategoryFilter();
 
+    if (category.empty()) {
+        cout << "Pemilihan jenis tugas dibatalkan.\n";
+        return;
+    }
+
+    EnterCriticalSection(&taskLock);
     sortTasks();
 
     vector<int> overdueIndexes;
 
-    cout << "\n========== TUGAS TERLAMBAT ==========\n";
+    cout << "\n========== TUGAS TERLAMBAT: "
+         << category << " ==========\n";
 
     for (size_t i = 0; i < tasks.size(); i++) {
-        if (tasks[i].deadline < time(NULL)) {
+        if (tasks[i].category == category &&
+            tasks[i].deadline < time(NULL)) {
             overdueIndexes.push_back((int)i);
 
             cout << overdueIndexes.size() << ". "
                  << tasks[i].name << "\n";
-
-            cout << "   Mata kuliah: "
-                 << tasks[i].course << "\n";
-
-            cout << "   Kategori: "
-                 << tasks[i].category << "\n";
-
-            cout << "   Deadline: "
-                 << timeToString(tasks[i].deadline) << "\n";
+            cout << "   Mata kuliah: " << tasks[i].course << "\n";
+            cout << "   Kategori: " << tasks[i].category << "\n";
+            cout << "   Deadline: " << timeToString(tasks[i].deadline) << "\n";
         }
     }
 
     LeaveCriticalSection(&taskLock);
 
     if (overdueIndexes.empty()) {
-        cout << "Tidak ada tugas terlambat.\n";
+        cout << "Tidak ada tugas terlambat pada jenis tersebut.\n";
         return;
     }
 
@@ -893,8 +945,15 @@ void showOverdue() {
     }
 
     EnterCriticalSection(&taskLock);
+    int actualIndex = overdueIndexes[number - 1];
 
-    markCompleted(overdueIndexes[number - 1]);
+    if (actualIndex >= 0 && actualIndex < (int)tasks.size() &&
+        tasks[actualIndex].category == category &&
+        tasks[actualIndex].deadline < time(NULL)) {
+        markCompleted(actualIndex);
+    } else {
+        cout << "Data tugas berubah. Silakan ulangi menu.\n";
+    }
 
     LeaveCriticalSection(&taskLock);
 }
@@ -904,39 +963,45 @@ void showOverdue() {
 // =====================================================
 
 void editTask() {
-    EnterCriticalSection(&taskLock);
+    string category = chooseCategoryFilter();
 
-    sortTasks();
-
-    if (tasks.empty()) {
-        LeaveCriticalSection(&taskLock);
-        cout << "Tidak ada tugas untuk diedit.\n";
+    if (category.empty()) {
+        cout << "Pemilihan jenis tugas dibatalkan.\n";
         return;
     }
 
-    cout << "\n========== EDIT TUGAS ==========\n";
+    EnterCriticalSection(&taskLock);
+    sortTasks();
+
+    vector<int> filteredIndexes;
+
+    cout << "\n========== EDIT TUGAS: "
+         << category << " ==========\n";
 
     for (size_t i = 0; i < tasks.size(); i++) {
-        cout << i + 1 << ". "
-             << tasks[i].name
-             << " [" << tasks[i].category << "]\n";
+        if (tasks[i].category == category) {
+            filteredIndexes.push_back((int)i);
+            cout << filteredIndexes.size() << ". "
+                 << tasks[i].name << "\n";
+        }
     }
 
     LeaveCriticalSection(&taskLock);
 
-    int number = inputNumber("Pilih nomor tugas: ");
+    if (filteredIndexes.empty()) {
+        cout << "Tidak ada tugas pada jenis tersebut.\n";
+        return;
+    }
 
-    EnterCriticalSection(&taskLock);
+    int number = inputNumber("Pilih nomor tugas (0 untuk batal): ");
+    if (number == 0) return;
 
-    if (number < 1 || number > (int)tasks.size()) {
-        LeaveCriticalSection(&taskLock);
+    if (number < 1 || number > (int)filteredIndexes.size()) {
         cout << "Nomor tidak valid.\n";
         return;
     }
 
-    int index = number - 1;
-
-    LeaveCriticalSection(&taskLock);
+    int index = filteredIndexes[number - 1];
 
     cout << "\nBagian yang ingin diubah:\n";
     cout << "1. Nama tugas\n";
@@ -947,76 +1012,84 @@ void editTask() {
 
     int choice = inputNumber("Pilihan: ");
 
-    EnterCriticalSection(&taskLock);
-
-    if (index >= (int)tasks.size()) {
-        LeaveCriticalSection(&taskLock);
+    if (choice < 1 || choice > 5) {
+        cout << "Pilihan tidak valid.\n";
         return;
     }
 
-    if (choice == 1 || choice == 2) {
-        LeaveCriticalSection(&taskLock);
+    string value;
+    string newCategory;
+    string date;
+    string hour;
 
-        string value = inputText("Masukkan nilai baru: ");
+    EnterCriticalSection(&taskLock);
+
+    if (index < 0 || index >= (int)tasks.size() ||
+        tasks[index].category != category) {
+        LeaveCriticalSection(&taskLock);
+        cout << "Data tugas berubah. Silakan ulangi menu.\n";
+        return;
+    }
+
+    if (choice == 4 || choice == 5) {
+        date = dateToString(tasks[index].deadline);
+        hour = hourToString(tasks[index].deadline);
+    }
+
+    LeaveCriticalSection(&taskLock);
+
+    if (choice == 1 || choice == 2) {
+        value = inputText("Masukkan nilai baru: ");
 
         if (!validText(value)) {
             cout << "Input tidak valid.\n";
             return;
         }
-
-        EnterCriticalSection(&taskLock);
-
-        if (choice == 1) {
-            tasks[index].name = value;
-        } else {
-            tasks[index].course = value;
-        }
     }
     else if (choice == 3) {
-        LeaveCriticalSection(&taskLock);
+        newCategory = chooseCategory();
 
-        string category = chooseCategory();
-
-        if (category.empty()) {
+        if (newCategory.empty()) {
             cout << "Kategori tidak valid.\n";
             return;
         }
-
-        EnterCriticalSection(&taskLock);
-        tasks[index].category = category;
     }
-    else if (choice == 4 || choice == 5) {
-        string date = dateToString(tasks[index].deadline);
-        string hour = hourToString(tasks[index].deadline);
+    else if (choice == 4) {
+        date = inputText("Tanggal baru (YYYY-MM-DD): ");
+    }
+    else if (choice == 5) {
+        hour = inputText("Jam baru (HH:MM): ");
+    }
 
-        LeaveCriticalSection(&taskLock);
+    time_t newDeadline = (time_t)-1;
 
-        if (choice == 4) {
-            date = inputText("Tanggal baru (YYYY-MM-DD): ");
-        } else {
-            hour = inputText("Jam baru (HH:MM): ");
-        }
-
-        time_t newDeadline = parseDateTime(date, hour);
+    if (choice == 4 || choice == 5) {
+        newDeadline = parseDateTime(date, hour);
 
         if (newDeadline == (time_t)-1 ||
             newDeadline <= time(NULL)) {
             cout << "Tanggal atau jam tidak valid.\n";
             return;
         }
+    }
 
-        EnterCriticalSection(&taskLock);
+    EnterCriticalSection(&taskLock);
 
+    if (index < 0 || index >= (int)tasks.size() ||
+        tasks[index].category != category) {
+        LeaveCriticalSection(&taskLock);
+        cout << "Data tugas berubah. Silakan ulangi menu.\n";
+        return;
+    }
+
+    if (choice == 1) tasks[index].name = value;
+    else if (choice == 2) tasks[index].course = value;
+    else if (choice == 3) tasks[index].category = newCategory;
+    else if (choice == 4 || choice == 5) {
         tasks[index].deadline = newDeadline;
-
         tasks[index].reminded3Days = false;
         tasks[index].reminded1Day = false;
         tasks[index].remindedOverdue = false;
-    }
-    else {
-        LeaveCriticalSection(&taskLock);
-        cout << "Pilihan tidak valid.\n";
-        return;
     }
 
     sortTasks();
