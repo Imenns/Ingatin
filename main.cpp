@@ -20,7 +20,7 @@
 
 using namespace std;
 
-#define TIMER_INTERVAL 1000
+#define TIMER_INTERVAL 60000
 #define TRAY_MESSAGE (WM_USER + 1)
 
 struct Task {
@@ -39,14 +39,6 @@ struct History {
     string category;
     time_t deadline;
     time_t completedAt;
-};
-
-struct DeletedTask {
-    string name;
-    string course;
-    string category;
-    time_t deadline;
-    time_t deletedAt;
 };
 
 vector<Task> tasks;
@@ -102,36 +94,13 @@ bool validText(const string& value) {
            value.find('\r') == string::npos;
 }
 
-string timeToString(time_t value) {
+string formatTime(time_t value, const char* format) {
     struct tm* temp = localtime(&value);
     if (!temp) return "-";
 
-    struct tm t = *temp;
+    struct tm copy = *temp;
     char buffer[40];
-
-    strftime(buffer, sizeof(buffer), "%d-%m-%Y %H:%M", &t);
-    return buffer;
-}
-
-string dateToString(time_t value) {
-    struct tm* temp = localtime(&value);
-    if (!temp) return "-";
-
-    struct tm t = *temp;
-    char buffer[20];
-
-    strftime(buffer, sizeof(buffer), "%Y-%m-%d", &t);
-    return buffer;
-}
-
-string hourToString(time_t value) {
-    struct tm* temp = localtime(&value);
-    if (!temp) return "-";
-
-    struct tm t = *temp;
-    char buffer[10];
-
-    strftime(buffer, sizeof(buffer), "%H:%M", &t);
+    strftime(buffer, sizeof(buffer), format, &copy);
     return buffer;
 }
 
@@ -287,33 +256,31 @@ string countdown(time_t deadline) {
 // PENGURUTAN
 // =====================================================
 
-bool compareTaskDeadline(const Task& a, const Task& b) {
-    return a.deadline < b.deadline;
-}
-
-bool compareHistoryCompletedAt(const History& a,
-                               const History& b) {
-    return a.completedAt > b.completedAt;
-}
-
 void sortTasks() {
-    if (tasks.size() > 1) {
-        std::sort(tasks.begin(), tasks.end(),
-                  compareTaskDeadline);
-    }
+    std::sort(tasks.begin(), tasks.end(),
+        [](const Task& a, const Task& b) {
+            return a.deadline < b.deadline;
+        });
 }
 
 void sortHistory() {
-    if (completedTasks.size() > 1) {
-        std::sort(completedTasks.begin(),
-                  completedTasks.end(),
-                  compareHistoryCompletedAt);
-    }
+    std::sort(completedTasks.begin(), completedTasks.end(),
+        [](const History& a, const History& b) {
+            return a.completedAt > b.completedAt;
+        });
 }
 
 // =====================================================
 // PENYIMPANAN DATA
 // =====================================================
+
+vector<string> splitFields(const string& line) {
+    vector<string> fields;
+    string field;
+    stringstream stream(line);
+    while (getline(stream, field, '|')) fields.push_back(field);
+    return fields;
+}
 
 void saveTasks() {
     ofstream file("tasks.txt");
@@ -334,14 +301,7 @@ void loadTasks() {
     string line;
 
     while (getline(file, line)) {
-        stringstream ss(line);
-
-        vector<string> fields;
-        string field;
-
-        while (getline(ss, field, '|')) {
-            fields.push_back(field);
-        }
+        vector<string> fields = splitFields(line);
 
         if (fields.size() < 6) continue;
 
@@ -383,14 +343,7 @@ void loadCompleted() {
     string line;
 
     while (getline(file, line)) {
-        stringstream ss(line);
-
-        vector<string> fields;
-        string field;
-
-        while (getline(ss, field, '|')) {
-            fields.push_back(field);
-        }
+        vector<string> fields = splitFields(line);
 
         if (fields.size() < 4) continue;
 
@@ -567,10 +520,9 @@ void markCompleted(int index) {
     history.completedAt = time(NULL);
 
     completedTasks.push_back(history);
+    sortHistory();
 
     tasks.erase(tasks.begin() + index);
-
-    sortHistory();
 
     saveTasks();
     saveCompleted();
@@ -582,30 +534,15 @@ void markCompleted(int index) {
 // PILIH KATEGORI
 // =====================================================
 
-string chooseCategory() {
-    cout << "\nKategori tugas:\n";
-    cout << "1. Tugas Kelompok\n";
-    cout << "2. Tugas Pribadi\n";
+string chooseCategory(bool allowCancel = true) {
+    cout << "\nPilih kategori tugas:\n"
+         << "1. Tugas Kelompok\n"
+         << "2. Tugas Pribadi\n";
+    if (allowCancel) cout << "0. Batal\n";
 
     int choice = inputNumber("Pilih kategori: ");
-
     if (choice == 1) return "Tugas Kelompok";
     if (choice == 2) return "Tugas Pribadi";
-
-    return "";
-}
-
-string chooseCategoryFilter() {
-    cout << "\nPilih jenis tugas:\n";
-    cout << "1. Tugas Kelompok\n";
-    cout << "2. Tugas Pribadi\n";
-    cout << "0. Batal\n";
-
-    int choice = inputNumber("Pilih jenis tugas: ");
-
-    if (choice == 1) return "Tugas Kelompok";
-    if (choice == 2) return "Tugas Pribadi";
-
     return "";
 }
 
@@ -622,7 +559,7 @@ void addTask() {
         cout << "\n========== TAMBAH TUGAS ==========\n";
 
         // Jenis tugas dipilih terlebih dahulu.
-        task.category = chooseCategory();
+        task.category = chooseCategory(false);
 
         if (task.category.empty()) {
             cout << "Kategori tidak valid. Penambahan tugas dibatalkan.\n";
@@ -665,7 +602,6 @@ void addTask() {
         EnterCriticalSection(&taskLock);
 
         tasks.push_back(task);
-        sortTasks();
         saveTasks();
 
         LeaveCriticalSection(&taskLock);
@@ -683,7 +619,7 @@ void addTask() {
 // =====================================================
 
 void deleteTask() {
-    string category = chooseCategoryFilter();
+    string category = chooseCategory();
 
     if (category.empty()) {
         cout << "Pemilihan jenis tugas dibatalkan.\n";
@@ -691,7 +627,6 @@ void deleteTask() {
     }
 
     EnterCriticalSection(&taskLock);
-    sortTasks();
 
     vector<int> filteredIndexes;
 
@@ -755,7 +690,7 @@ void deleteTask() {
 // =====================================================
 
 void checkTasks() {
-    string category = chooseCategoryFilter();
+    string category = chooseCategory();
 
     if (category.empty()) {
         cout << "Pemilihan jenis tugas dibatalkan.\n";
@@ -763,7 +698,6 @@ void checkTasks() {
     }
 
     EnterCriticalSection(&taskLock);
-    sortTasks();
 
     vector<int> filteredIndexes;
     int overdue = 0;
@@ -782,7 +716,7 @@ void checkTasks() {
              << " (sisa " << days << " hari)\n";
         cout << "   Mata kuliah : " << tasks[i].course << "\n";
         cout << "   Kategori    : " << tasks[i].category << "\n";
-        cout << "   Deadline    : " << timeToString(tasks[i].deadline) << "\n";
+        cout << "   Deadline    : " << formatTime(tasks[i].deadline, "%d-%m-%Y %H:%M") << "\n";
 
         if (tasks[i].deadline < time(NULL)) overdue++;
     }
@@ -835,8 +769,6 @@ void checkTasks() {
 void showHistory() {
     EnterCriticalSection(&taskLock);
 
-    sortHistory();
-
     if (completedTasks.empty()) {
         LeaveCriticalSection(&taskLock);
         cout << "Belum ada riwayat tugas selesai.\n";
@@ -860,8 +792,6 @@ void showHistory() {
 
     EnterCriticalSection(&taskLock);
 
-    sortHistory();
-
     int limit = (int)completedTasks.size();
 
     if (choice == 1) limit = 3;
@@ -883,10 +813,10 @@ void showHistory() {
              << completedTasks[i].category << "\n";
 
         cout << "   Deadline    : "
-             << timeToString(completedTasks[i].deadline) << "\n";
+             << formatTime(completedTasks[i].deadline, "%d-%m-%Y %H:%M") << "\n";
 
         cout << "   Diselesaikan: "
-             << timeToString(completedTasks[i].completedAt)
+             << formatTime(completedTasks[i].completedAt, "%d-%m-%Y %H:%M")
              << "\n";
     }
 
@@ -898,7 +828,7 @@ void showHistory() {
 // =====================================================
 
 void showOverdue() {
-    string category = chooseCategoryFilter();
+    string category = chooseCategory();
 
     if (category.empty()) {
         cout << "Pemilihan jenis tugas dibatalkan.\n";
@@ -906,7 +836,6 @@ void showOverdue() {
     }
 
     EnterCriticalSection(&taskLock);
-    sortTasks();
 
     vector<int> overdueIndexes;
 
@@ -922,7 +851,7 @@ void showOverdue() {
                  << tasks[i].name << "\n";
             cout << "   Mata kuliah: " << tasks[i].course << "\n";
             cout << "   Kategori: " << tasks[i].category << "\n";
-            cout << "   Deadline: " << timeToString(tasks[i].deadline) << "\n";
+            cout << "   Deadline: " << formatTime(tasks[i].deadline, "%d-%m-%Y %H:%M") << "\n";
         }
     }
 
@@ -963,7 +892,7 @@ void showOverdue() {
 // =====================================================
 
 void editTask() {
-    string category = chooseCategoryFilter();
+    string category = chooseCategory();
 
     if (category.empty()) {
         cout << "Pemilihan jenis tugas dibatalkan.\n";
@@ -971,7 +900,6 @@ void editTask() {
     }
 
     EnterCriticalSection(&taskLock);
-    sortTasks();
 
     vector<int> filteredIndexes;
 
@@ -1032,8 +960,8 @@ void editTask() {
     }
 
     if (choice == 4 || choice == 5) {
-        date = dateToString(tasks[index].deadline);
-        hour = hourToString(tasks[index].deadline);
+        date = formatTime(tasks[index].deadline);
+        hour = formatTime(tasks[index].deadline);
     }
 
     LeaveCriticalSection(&taskLock);
@@ -1091,8 +1019,6 @@ void editTask() {
         tasks[index].reminded1Day = false;
         tasks[index].remindedOverdue = false;
     }
-
-    sortTasks();
     saveTasks();
 
     LeaveCriticalSection(&taskLock);
@@ -1110,14 +1036,12 @@ void showCountdown() {
 
         EnterCriticalSection(&taskLock);
 
-        sortTasks();
-
         cout << "============================================\n";
         cout << "             COUNTDOWN DEADLINE\n";
         cout << "============================================\n";
 
         cout << "Waktu sekarang: "
-             << timeToString(time(NULL)) << "\n\n";
+             << formatTime(time(NULL), "%d-%m-%Y %H:%M") << "\n\n";
 
         if (tasks.empty()) {
             cout << "Belum ada tugas aktif.\n";
@@ -1136,7 +1060,7 @@ void showCountdown() {
                  << tasks[i].category << "\n";
 
             cout << "   Deadline    : "
-                 << timeToString(tasks[i].deadline) << "\n";
+                 << formatTime(tasks[i].deadline, "%d-%m-%Y %H:%M") << "\n";
 
             cout << "   Countdown   : "
                  << countdown(tasks[i].deadline) << "\n";
@@ -1146,19 +1070,18 @@ void showCountdown() {
 
         LeaveCriticalSection(&taskLock);
 
-        cout << "\nCountdown diperbarui setiap detik.\n";
+        cout << "\nCountdown diperbarui setiap 5 detik.\n";
         cout << "Tekan Q untuk kembali ke menu.\n";
 
-        for (int i = 0; i < 1; i++) {
+        // Periksa tombol setiap detik, tetapi segarkan tampilan setiap 5 detik.
+        for (int second = 0; second < 5; ++second) {
             if (_kbhit()) {
                 int key = _getch();
-
                 if (key == 'q' || key == 'Q') {
                     while (_kbhit()) _getch();
                     return;
                 }
             }
-
             Sleep(1000);
         }
     }
@@ -1223,8 +1146,8 @@ void checkDeadlineNotifications() {
 
 DWORD WINAPI deadlineWorker(LPVOID parameter) {
     while (running) {
-        // Periksa tiap detik agar proses berhenti cepat saat aplikasi ditutup.
-        for (int i = 0; i < TIMER_INTERVAL / 1000 && running; i++) {
+        // Interval notifikasi 60 detik; flag diperiksa setiap detik agar shutdown responsif.
+        for (int i = 0; i < TIMER_INTERVAL / 1000 && running; ++i) {
             Sleep(1000);
         }
 
@@ -1268,9 +1191,6 @@ int main() {
 
     loadTasks();
     loadCompleted();
-
-    sortTasks();
-    sortHistory();
 
     if (!createTrayWindow()) {
         cout << "Peringatan: System Tray tidak berhasil dibuat.\n";
